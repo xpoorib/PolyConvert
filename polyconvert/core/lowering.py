@@ -155,7 +155,8 @@ class Lowerer:
         if isinstance(s, A.Switch):
             return self._lower_switch(s)
         if isinstance(s, A.StrStmt):
-            return I.IRStrStmt(s.text, span=s.span)
+            return I.IRStrStmt(s.text, raw=bool(getattr(s, "raw", False)),
+                               span=s.span)
         if isinstance(s, A.UnsupportedStmt):
             self.d.unsupported("U2001", f"{s.construct} is not supported by the conversion engine"
                                + (f": {s.detail}" if s.detail else ""),

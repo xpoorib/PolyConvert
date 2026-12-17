@@ -43,10 +43,9 @@ class PHPLexer(BaseLexer):
 
     def __init__(self, text: str, filename: Optional[str], diagnostics: DiagnosticBag):
         super().__init__(text, filename, diagnostics)
-        stripped = text.lstrip()
-        # snippets without markup start in PHP mode; files starting with markup
-        # (including <?php) start in HTML mode so the open tag is consumed there
-        self.in_php = not stripped.startswith("<")
+        # PHP files always start in HTML (output) mode; code begins at the
+        # first <?php / <?= / <? tag — matching the real PHP semantics
+        self.in_php = False
         self._saw_open = False
         self._after_dollar = False
 

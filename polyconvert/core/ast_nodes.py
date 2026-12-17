@@ -433,6 +433,7 @@ class Assert(Stmt):
 class StrStmt(Stmt):
     """Markup-level text node (HTML body text)."""
     text: str
+    raw: bool = False   # True: markup documents emitted verbatim by generators
 
 
 @dataclass

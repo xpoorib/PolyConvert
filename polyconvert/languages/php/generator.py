@@ -147,9 +147,33 @@ class PHPGenerator:
         self._class_names = set()
         self._func_names = set()
         self._collect_classes(module)
-        w.line("<?php")
-        w.blank()
-        for stmt in module.body:
+        body = [s for s in module.body
+                if not isinstance(s, (I.IRImport, I.IRUnsupported))]
+        markup_only = bool(body) and all(
+            isinstance(s, I.IRStrStmt) and getattr(s, "raw", False) for s in body)
+        in_php = not markup_only
+        if in_php:
+            w.line("<?php")
+            w.blank()
+        for i, stmt in enumerate(module.body):
+            if isinstance(stmt, I.IRStrStmt) and getattr(stmt, "raw", False):
+                if in_php:
+                    # leave PHP mode, emit markup verbatim, reopen if code remains
+                    remaining = [s for s in module.body[i + 1:]
+                                 if not isinstance(s, (I.IRImport, I.IRUnsupported))]
+                    if any(not (isinstance(s, I.IRStrStmt) and getattr(s, "raw", False))
+                           for s in remaining):
+                        w.line("?>")
+                    else:
+                        in_php = False
+                    for line in stmt.text.split("\n"):
+                        w.line(line)
+                    if in_php:
+                        w.line("<?php")
+                else:
+                    for line in stmt.text.split("\n"):
+                        w.line(line)
+                continue
             self.stmt(w, stmt)
         for comment in module.comments or []:
             w.blank()
@@ -281,7 +305,12 @@ class PHPGenerator:
         elif isinstance(s, I.IRPass):
             w.line(";")
         elif isinstance(s, I.IRStrStmt):
-            w.line(self._string_literal(s.text) + ";")
+            if getattr(s, "raw", False):
+                # markup document: raw text is valid (and output) inside PHP
+                for line in s.text.split("\n"):
+                    w.line(line)
+            else:
+                w.line(self._string_literal(s.text) + ";")
         elif isinstance(s, I.IRUnsupported):
             w.line(f"// unsupported [{s.construct}]: {s.detail or 'not convertible'}")
         else:

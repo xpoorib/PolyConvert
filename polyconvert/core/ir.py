@@ -439,6 +439,7 @@ class IRAssert(IRStmt):
 @dataclass
 class IRStrStmt(IRStmt):
     text: str
+    raw: bool = False   # True: markup document, emit verbatim
 
 
 @dataclass
