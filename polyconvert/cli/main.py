@@ -156,6 +156,11 @@ def cmd_matrix(args: argparse.Namespace) -> int:
     return EXIT_OK if fails == 0 else EXIT_ERRORS
 
 
+def cmd_gui(_args: argparse.Namespace) -> int:
+    from polyconvert.gui.app import main as gui_main
+    return gui_main()
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="polyconvert",
@@ -193,6 +198,10 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("input", help="input file, or '-' for stdin")
     d.add_argument("--filename", default=None)
     d.set_defaults(func=cmd_detect)
+
+    g = sub.add_parser("gui", help="launch the desktop GUI (requires "
+                                   "tkinter)")
+    g.set_defaults(func=cmd_gui)
 
     m = sub.add_parser("matrix", help="run the full conversion matrix "
                                       "against sample files")
