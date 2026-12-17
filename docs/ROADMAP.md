@@ -2,6 +2,14 @@
 
 This document records the engineering plan used to build PolyConvert.
 
+**Status (2026-12-17): Phases 1–3 complete** — core engine + all ten
+language adapters, 10×10 conversion matrix green.
+**Phase 4** shipped as `convert/languages/detect/matrix/gui/version/
+validate` (batch/directory conversion and GUI history still open).
+**Phase 5** shipped as the pytest suite (benchmarks still open).
+**Phase 6** shipped as README + LICENSE + CI workflow (remaining
+guides/CHANGELOG still open).
+
 ## Phase 1 — Core engine skeleton
 - Package layout, `pyproject.toml`, versioning.
 - Diagnostics (errors / warnings / unsupported-construct reports with source spans).

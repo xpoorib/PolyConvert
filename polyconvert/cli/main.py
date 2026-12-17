@@ -156,6 +156,47 @@ def cmd_matrix(args: argparse.Namespace) -> int:
     return EXIT_OK if fails == 0 else EXIT_ERRORS
 
 
+def cmd_version(_args: argparse.Namespace) -> int:
+    from polyconvert.version import __version__
+    print(f"polyconvert {__version__}")
+    return EXIT_OK
+
+
+def cmd_validate(args: argparse.Namespace) -> int:
+    """Re-lex + re-parse a file with its (or a given) language adapter."""
+    import polyconvert.languages  # noqa: F401
+    from polyconvert.core.converter import detect_language
+    from polyconvert.core.diagnostics import DiagnosticBag
+    from polyconvert.core.registry import registry
+
+    text, name = _load(args.input)
+    if args.lang:
+        adapter = registry.get(args.lang)
+    else:
+        adapter = detect_language(text, args.filename or name)
+        if adapter is None:
+            print("polyconvert: cannot detect source language; "
+                  "pass --lang", file=sys.stderr)
+            return EXIT_ERRORS
+    bag = DiagnosticBag()
+    try:
+        toks = adapter.lexer_cls(text, name, bag).run()
+        adapter.parser_cls(toks, name, bag).parse_module()
+    except Exception as exc:  # noqa: BLE001
+        print(f"invalid {adapter.id}: {exc}", file=sys.stderr)
+        return EXIT_ERRORS
+    if bag.errors:
+        for e in bag.errors:
+            line = e.span.start.line if e.span else "?"
+            print(f"error: {e.code}: {e.message} (line {line})",
+                  file=sys.stderr)
+        return EXIT_ERRORS
+    print(f"ok: {adapter.id} "
+          f"({len(bag.warnings)} warnings, "
+          f"{len(bag.unsupported_items)} unsupported)")
+    return EXIT_OK
+
+
 def cmd_gui(_args: argparse.Namespace) -> int:
     from polyconvert.gui.app import main as gui_main
     return gui_main()
@@ -198,6 +239,17 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("input", help="input file, or '-' for stdin")
     d.add_argument("--filename", default=None)
     d.set_defaults(func=cmd_detect)
+
+    v = sub.add_parser("version", help="print the version")
+    v.set_defaults(func=cmd_version)
+
+    val = sub.add_parser("validate", help="re-parse a file with its "
+                                          "language adapter")
+    val.add_argument("input", help="input file, or '-' for stdin")
+    val.add_argument("--lang", default=None,
+                     help="language id (default: auto-detect)")
+    val.add_argument("--filename", default=None)
+    val.set_defaults(func=cmd_validate)
 
     g = sub.add_parser("gui", help="launch the desktop GUI (requires "
                                    "tkinter)")

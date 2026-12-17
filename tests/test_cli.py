@@ -94,6 +94,24 @@ def test_broken_source_exit_code(tmp_path):
     assert "error" in proc.stderr
 
 
+def test_version_subcommand():
+    proc = run_cli("version")
+    assert proc.returncode == 0
+    assert "polyconvert" in proc.stdout
+
+
+def test_validate_subcommand():
+    proc = run_cli("validate", str(EXAMPLES / "sample.py"))
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.startswith("ok: python")
+
+    bad = pathlib.Path("/tmp/polyconvert_bad_validate.py")
+    bad.write_text("def broken(:\n")
+    proc = run_cli("validate", str(bad), "--lang", "python")
+    assert proc.returncode == 1
+    bad.unlink(missing_ok=True)
+
+
 def test_matrix_subcommand():
     proc = run_cli("matrix")
     assert proc.returncode == 0, proc.stderr + proc.stdout
