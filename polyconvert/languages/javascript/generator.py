@@ -69,6 +69,19 @@ STDLIB_MAP = {
     "math.pi": "Math.PI",
     "math.e": "Math.E",
     "array.map": "({0}).map({1})",
+    "array.keys": "Object.keys({0})",
+    "array.values": "Object.values({0})",
+    "array.contains": "({0}).includes({1})",
+    "array.sort": "({0}).sort()",
+    "string.repeat": "({0}).repeat({1})",
+    "isinstance.array": "Array.isArray({0})",
+    "isset": "({0} != null)",
+    "empty": "(!{0})",
+    "exit": "process.exit({0})",
+    "file.read": "require('fs').readFileSync({0}, 'utf8')",
+    "exception.message": "({0}).message",
+    "exception.code": "({0}).code ?? 0",
+    "unset": "delete {0}",
     "array.filter": "({0}).filter({1})",
     "array.reduce": "({0}).reduce({1})",
     "array.push": "({0}).push({1})",
@@ -389,7 +402,14 @@ class JSGenerator:
             if isinstance(s.init, I.IRVar):
                 init = self._render_var_inline(s.init)
             elif isinstance(s.init, I.IRAssign):
-                init = f"{self.target(s.init.target)} {s.init.op or '='} {self.expr(s.init.value)}"
+                prefix = ""
+                if (isinstance(s.init.target, I.IRName)
+                        and (s.init.op or "=") == "="
+                        and s.init.target.id not in self._scope):
+                    prefix = "let "
+                    self._scope.add(s.init.target.id)
+                init = (f"{prefix}{self.target(s.init.target)} "
+                        f"{s.init.op or '='} {self.expr(s.init.value)}")
             elif isinstance(s.init, I.IRExprStmt):
                 init = self.expr(s.init.expr)
             else:
@@ -717,7 +737,15 @@ class JSGenerator:
             return self._range(e.args)
         if e.name == "isinstance":
             if len(e.args) >= 2:
-                return f"({self.expr(e.args[0])}) instanceof {self.expr(e.args[1])}"
+                a0 = self.expr(e.args[0])
+                a1 = e.args[1]
+                prim = {"int": "number", "float": "number", "num": "number",
+                        "str": "string", "bool": "boolean"}
+                if isinstance(a1, I.IRName) and a1.id in prim:
+                    return f"typeof ({a0}) === '{prim[a1.id]}'"
+                if isinstance(a1, I.IRName) and a1.id in ("list", "array"):
+                    return f"Array.isArray({a0})"
+                return f"({a0}) instanceof {self.expr(a1)}"
             return "false /* isinstance */"
         if e.name == "zip":
             if len(e.args) == 1:

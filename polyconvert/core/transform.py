@@ -48,7 +48,14 @@ def canonicalize_stdlib(module: I.IRModule, source: str, diagnostics: Diagnostic
             if attr in CANONICAL_METHODS and source in (
                 "python", "javascript", "typescript", "php", "java", "csharp", "json", "sql",
             ):
-                return I.IRStdCall(CANONICAL_METHODS[attr], [func.value] + list(args), span=node.span)
+                canonical = CANONICAL_METHODS[attr]
+                new_args = list(args)
+                # module-style canonical names (math.sqrt) already encode the
+                # receiver; only prepend real receivers (xs.push)
+                if not (isinstance(func.value, I.IRName) and "." in canonical
+                        and func.value.id == canonical.split(".")[0]):
+                    new_args = [func.value] + new_args
+                return I.IRStdCall(canonical, new_args, span=node.span)
         return node
 
     return I.ir_transform(module, rewrite)

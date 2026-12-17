@@ -36,6 +36,10 @@ BUILTIN_FUNCTIONS = frozenset({
     "string.endswith", "string.format",
     "console.log", "console.error", "console.warn",
     "sys.exit", "json.encode", "json.decode",
+    "isset", "empty", "exit", "unset", "file.read", "exception.message",
+    "array.map", "array.filter", "array.reduce", "array.sort",
+    "array.keys", "array.values", "array.contains",
+    "string.repeat", "isinstance.array",
 })
 
 #: Canonical method names recognised on any receiver.
@@ -52,6 +56,9 @@ CANONICAL_METHODS = {
     "map": "array.map", "filter": "array.filter", "reduce": "array.reduce",
     "sqrt": "math.sqrt", "floor": "math.floor", "ceil": "math.ceil",
     "abs": "math.abs", "pow": "math.pow", "log": "math.log", "exp": "math.exp",
+    "keys": "array.keys", "values": "array.values", "contains": "array.contains",
+    "repeat": "string.repeat", "sort": "array.sort",
+    "getMessage": "exception.message", "getCode": "exception.code",
 }
 
 

@@ -67,6 +67,19 @@ STDLIB_MAP = {
     "math.pi": "math.pi",
     "math.e": "math.e",
     "array.map": "list(map({1}, {0}))",
+    "array.keys": "list({0}.keys())",
+    "array.values": "list({0}.values())",
+    "array.contains": "({1} in {0})",
+    "array.sort": "{0}.sort()",
+    "string.repeat": "({0} * {1})",
+    "isinstance.array": "isinstance({0}, (list, dict))",
+    "isset": "({0} is not None)",
+    "empty": "not ({0})",
+    "exit": "sys.exit({0})",
+    "file.read": "open({0}).read()",
+    "exception.message": "str({0})",
+    "exception.code": "0",
+    "unset": "del {0}",
     "array.filter": "list(filter({1}, {0}))",
     "array.reduce": "functools.reduce({1}, {0})",
     "typeof": "type({0}).__name__",
@@ -311,7 +324,10 @@ class PythonGenerator:
         name = self.target(s.target)
         ann = f": {self.render_type(s.annotation)}" if s.annotation is not None else ""
         if s.value is None:
-            w.line(f"{name}{ann} = None")
+            if ann and self._class_depth > 0:
+                w.line(f"{name}{ann}")      # uninitialized typed field
+            else:
+                w.line(f"{name}{ann} = None")
         elif s.annotation is not None:
             w.line(f"{name}{ann} = {self.expr(s.value)}")
         else:
@@ -322,7 +338,7 @@ class PythonGenerator:
             w.line("@" + self.expr(dec))
         name = s.name
         in_class = self._class_depth > 0
-        if in_class and name == "constructor":
+        if in_class and name in ("constructor", "__construct"):
             name = "__init__"
         if s.property_kind == "get" and in_class:
             w.line("@property")
@@ -509,7 +525,13 @@ class PythonGenerator:
                 return f"{self._sub(e.left)} is {self._sub(e.right)}"
             if null_side and e.op == "!==":
                 return f"{self._sub(e.left)} is not {self._sub(e.right)}"
-            op = {"concat": "+", "===": "==", "!==": "!=", "not in": "not in"}.get(e.op, e.op)
+            op = {"concat": "+", "===": "==", "!==": "!=", "not in": "not in",
+                  "&&": "and", "||": "or"}.get(e.op, e.op)
+            if e.op == "concat":
+                # PHP/JS '.' and '+' coerce; wrap non-string arithmetic operands
+                left = self._concat_operand(e.left)
+                right = self._concat_operand(e.right)
+                return f"{left} {op} {right}"
             return f"{self._sub(e.left)} {op} {self._sub(e.right)}"
         if isinstance(e, I.IRUnaryOp):
             op = {"neg": "-", "pos": "+", "not": "not", "bitnot": "~"}[e.op]
@@ -597,6 +619,16 @@ class PythonGenerator:
             return "None"
         return "None  # unrendered expression"
 
+    def _concat_operand(self, e: I.IRExpr) -> str:
+        """Wrap arithmetic operands so ``+`` string concatenation stays valid."""
+        if isinstance(e, I.IRBinOp) and e.op in ("+", "-", "*", "/", "//", "%", "**"):
+            return f"str({self.expr(e)})"
+        if isinstance(e, I.IRConst) and e.kind in ("int", "float"):
+            return repr(e.value) if isinstance(e.value, str) else f"str({e.value})"
+        if isinstance(e, I.IRUnaryOp) and e.op in ("neg", "pos"):
+            return f"str({self.expr(e)})"
+        return self._sub(e)
+
     def _sub(self, e: I.IRExpr) -> str:
         text = self.expr(e)
         if text.startswith("("):
@@ -678,7 +710,11 @@ class PythonGenerator:
             elif ch == "\\":
                 out.append("\\\\")
             elif ch == "\n":
-                out.append("\n")
+                out.append("\\n")
+            elif ch == "\r":
+                out.append("\\r")
+            elif ch == "\t":
+                out.append("\\t")
             else:
                 out.append(ch)
         return "".join(out)
