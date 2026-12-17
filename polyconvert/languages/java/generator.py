@@ -18,6 +18,13 @@ TYPE_MAP = {
 
 STDLIB_MAP = {
     "print": "System.out.println({*})",
+    "console.log": "System.out.println({*})",
+    "console.info": "System.out.println({*})",
+    "console.debug": "System.out.println({*})",
+    "console.error": "System.err.println({*})",
+    "console.warn": "System.err.println({*})",
+    "type_of": "({0} == null \"null\" : {0}.getClass().getSimpleName().toLowerCase())".replace(
+        'null \"null\"', 'null ? "null"'),
     "printf": "System.out.printf({*})",
     "input": "new Scanner(System.in).nextLine()",
     "len": "({0}).length()",
@@ -96,20 +103,30 @@ class JavaGenerator:
             self._import(w, s)
         if imports and body:
             w.blank()
-        if needs_wrap:
+        # Top-level classes stay OUTSIDE the Main wrapper (JS/PHP/C# targets
+        # cannot parse nested class declarations).
+        top_classes = [s for s in module.body
+                       if isinstance(s, I.IRClassDef)]
+        wrapped = [s for s in module.body
+                   if not isinstance(s, (I.IRImport, I.IRClassDef,
+                                         I.IRUnsupported))]
+        for s in top_classes:
+            self.stmt(w, s)
+            w.blank()
+        if needs_wrap and wrapped:
             self._main_wrap = True
             w.line("public class Main {")
             w.indent()
-        for s in module.body:
-            if isinstance(s, I.IRImport):
-                continue
-            self.stmt(w, s)
-        if needs_wrap:
+            for s in wrapped:
+                self.stmt(w, s)
             w.dedent()
             w.line("}")
             self._note_once("wrap", "W7315",
                             "top-level declarations wrapped in class Main "
                             "(Java has no top-level functions)")
+        elif wrapped and not needs_wrap:
+            for s in wrapped:
+                self.stmt(w, s)
         for comment in module.comments or []:
             w.blank()
             for line in comment.split("\n"):
@@ -133,8 +150,11 @@ class JavaGenerator:
         return set(getattr(self, "_funcs", set()))
 
     def _import(self, w: CodeWriter, s: I.IRImport) -> None:
-        if s.raw and s.raw.startswith("import "):
-            w.line(s.raw if s.raw.endswith(";") else s.raw + ";")
+        raw = (s.raw or "").strip()
+        # Only pass raw imports through when they already look like Java;
+        # JS/TS-style `import x from "..."` becomes a comment.
+        if raw.startswith("import ") and " from " not in raw and "{" not in raw:
+            w.line(raw if raw.endswith(";") else raw + ";")
             return
         if s.level:
             self._note_once("relimport", "W7316",
@@ -143,6 +163,15 @@ class JavaGenerator:
             w.line("// import " + (s.module or ""))
             return
         module = s.module or ""
+        if module.startswith(".") or "/" in module or "\\" in module \
+                or " from " in raw:
+            self._note_once("relimport:" + (raw or module), "W7316",
+                            "module imports from scripting languages have no "
+                            "Java equivalent; emitted as a comment",
+                            getattr(s, "span", None))
+            w.line(("// " + raw) if raw.startswith("import ")
+                   else "// import " + (raw or module))
+            return
         dotted = "." in module or (s.raw and "." in s.raw)
         if module and not dotted and not (s.raw or "").startswith("import java"):
             self._note_once("bare:" + module, "W7324",
@@ -614,7 +643,11 @@ class JavaGenerator:
 
     def _binop(self, e: I.IRBinOp) -> str:
         op = e.op
-        if op == "and":
+        if op == "===":
+            op = "=="
+        elif op == "!==":
+            op = "!="
+        elif op == "and":
             op = "&&"
         elif op == "or":
             op = "||"
@@ -654,8 +687,11 @@ class JavaGenerator:
             return f"{cast[func]}({args})"
         return f"{func}({args})"
 
+    def _stdlib(self) -> dict:
+        return STDLIB_MAP
+
     def _stdcall(self, e: I.IRStdCall) -> str:
-        template = STDLIB_MAP.get(e.name)
+        template = self._stdlib().get(e.name)
         if template is None:
             self.d.unsupported("U8305", f"'{e.name}' has no Java template",
                                getattr(e, "span", None), construct=e.name)
@@ -665,6 +701,8 @@ class JavaGenerator:
         import re as _re
         for m in _re.finditer(r"\{(\d+)\}", template):
             used = max(used, int(m.group(1)) + 1)
+        if "{*}" in template:
+            used = len(args)  # variadic template: any argument count fits
         if len(args) > used:
             self._note_once(f"extra:{e.name}", "W7321",
                             f"'{e.name}' received {len(args)} arguments; "

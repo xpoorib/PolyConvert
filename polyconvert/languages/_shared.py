@@ -95,7 +95,7 @@ def render_type_text(text: str, mapping: Dict[str, str], style: str = "angle",
     if not text:
         return void
     base, args = split_base(text)
-    key = base.strip()
+    key = base.strip().rstrip("?")   # C# nullable 'int?' -> 'int' elsewhere
     tname = mapping.get(key.lower(), key)
     if key.lower() == "void":
         tname = mapping.get("void", void)

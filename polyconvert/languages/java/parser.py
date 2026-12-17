@@ -16,6 +16,11 @@ from polyconvert.core.tokens import Token, TokenKind
 
 _TYPE_KEYWORDS = frozenset(
     "int long short byte float double boolean char void var".split())
+# C#-specific type words (the Java lexer never emits these as KEYWORD, so
+# checking them here is harmless for Java and required for the C# parser)
+_CS_TYPE_KEYWORDS = frozenset(
+    "string object bool decimal uint ulong ushort sbyte".split())
+_ALL_TYPE_KEYWORDS = _TYPE_KEYWORDS | _CS_TYPE_KEYWORDS
 _MODIFIERS = frozenset(
     "public private protected static final abstract synchronized native "
     "transient volatile default strictfp".split())
@@ -26,7 +31,7 @@ _ASSIGN_OPS = frozenset({
 _BIN_PREC = [
     ["||"], ["&&"], ["|"], ["^"], ["&"],
     ["==", "!="],
-    ["<", ">", "<=", ">=", "instanceof"],
+    ["<", ">", "<=", ">=", "instanceof", "is", "as"],
     ["<<", ">>", ">>>"],
     ["+", "-"],
     ["*", "/", "%"],
@@ -287,6 +292,7 @@ class JavaParser(ParserBase):
                         break
             if self.accept_value("permits"):
                 self._qualified_name()
+        self.skip_newlines()
         if self.check(TokenKind.PUNCT, "{"):
             body = self._parse_class_body(name_tok.value, kind)
         else:
@@ -471,7 +477,27 @@ class JavaParser(ParserBase):
                 throws.append(self._qualified_name())
                 if not self.accept_value(","):
                     break
+        # C# generic constraints: where T : class, new()
+        while self.current.kind in (TokenKind.IDENT, TokenKind.KEYWORD) and \
+                self.current.value == "where":
+            self.next()
+            self._qualified_name()
+            if self.accept_value(":"):
+                while True:
+                    if self.check(TokenKind.IDENT, "new") or \
+                            (self.check(TokenKind.KEYWORD, "new")):
+                        self.next()
+                        if self.check(TokenKind.PUNCT, "("):
+                            self._skip_parens()
+                    else:
+                        self._qualified_name()
+                    if not self.accept_value(","):
+                        break
+            if self.check(TokenKind.IDENT, "where"):
+                continue
+            break
         body: List[A.Stmt] = []
+        self.skip_newlines()
         if self.check(TokenKind.PUNCT, "{"):
             self._fn_stack.append({p.name for p in params})
             body = self._parse_block()
@@ -522,6 +548,7 @@ class JavaParser(ParserBase):
         self.expect(TokenKind.PUNCT, "(")
         test = self.parse_expr()
         self.expect(TokenKind.PUNCT, ")")
+        self.skip_newlines()
         body = self.parse_statement()
         if not isinstance(body, list):
             body = [body]
@@ -539,6 +566,7 @@ class JavaParser(ParserBase):
         self.expect(TokenKind.PUNCT, "(")
         test = self.parse_expr()
         self.expect(TokenKind.PUNCT, ")")
+        self.skip_newlines()
         body = self.parse_statement()
         if not isinstance(body, list):
             body = [body]
@@ -546,6 +574,7 @@ class JavaParser(ParserBase):
 
     def _kw_do(self) -> List[A.Stmt]:
         span = self.next().span
+        self.skip_newlines()
         body = self.parse_statement()
         if not isinstance(body, list):
             body = [body]
@@ -569,6 +598,7 @@ class JavaParser(ParserBase):
             self.next()  # ':'
             iter_ = self.parse_expr()
             self.expect(TokenKind.PUNCT, ")")
+            self.skip_newlines()
             body = self.parse_statement()
             if not isinstance(body, list):
                 body = [body]
@@ -592,6 +622,7 @@ class JavaParser(ParserBase):
         if not self.check(TokenKind.PUNCT, ")"):
             update = self.parse_expr()
         self.expect(TokenKind.PUNCT, ")")
+        self.skip_newlines()
         body = self.parse_statement()
         if not isinstance(body, list):
             body = [body]
@@ -664,6 +695,7 @@ class JavaParser(ParserBase):
                 resources.extend(self._parse_local_decl(consume_semi=False))
                 self.accept_value(";")
             self.expect(TokenKind.PUNCT, ")")
+        self.skip_newlines()
         body = self.parse_statement()
         if not isinstance(body, list):
             body = [body]
@@ -687,6 +719,7 @@ class JavaParser(ParserBase):
             if self.check(TokenKind.IDENT):
                 ename = self.next().value
             self.expect(TokenKind.PUNCT, ")")
+            self.skip_newlines()
             hbody = self.parse_statement()
             if not isinstance(hbody, list):
                 hbody = [hbody]
@@ -697,6 +730,7 @@ class JavaParser(ParserBase):
             self.skip_newlines()
         finalbody: List[A.Stmt] = []
         if self.accept_value("finally"):
+            self.skip_newlines()
             finalbody = self.parse_statement()
             if not isinstance(finalbody, list):
                 finalbody = [finalbody]
@@ -910,7 +944,7 @@ class JavaParser(ParserBase):
         ids: List[str] = []
         suffixes: List[str] = []
         if self.current.kind is TokenKind.KEYWORD and \
-                self.current.value in _TYPE_KEYWORDS:
+                self.current.value in _ALL_TYPE_KEYWORDS:
             ids.append(self.next().value)
         elif self.current.kind is TokenKind.IDENT:
             ids.append(self.next().value)
@@ -1020,8 +1054,9 @@ class JavaParser(ParserBase):
             op: Optional[str] = None
             if tok.kind is TokenKind.OP:
                 op = tok.value
-            elif tok.kind is TokenKind.KEYWORD and tok.value == "instanceof":
-                op = "instanceof"
+            elif tok.kind is TokenKind.KEYWORD and tok.value in (
+                    "instanceof", "is", "as"):
+                op = tok.value
             if op is None:
                 break
             # assignment as expression
@@ -1046,13 +1081,19 @@ class JavaParser(ParserBase):
                     break
             if prec < 0 or prec < min_prec:
                 break
-            if op == "instanceof":
+            if op in ("instanceof", "is", "as"):
                 self.next()
                 t = self._parse_type_string()
                 if self.check(TokenKind.IDENT):
                     self.next()  # pattern variable
                 right = A.Name(t or "Object")
-                left = A.Call(A.Name("isinstance"), [left, right], span=tok.span)
+                if op == "as":
+                    # C# 'x as T' -> cast-style isinstance (null on failure
+                    # is not modelled; noted by the adapter)
+                    left = A.Call(A.Name(t or "Object"), [left], span=tok.span)
+                else:
+                    left = A.Call(A.Name("isinstance"), [left, right],
+                                  span=tok.span)
                 continue
             self.next()
             canon = op
@@ -1230,6 +1271,15 @@ class JavaParser(ParserBase):
         dotted = ".".join(reversed(chain))
         if dotted in ("System.out.println", "System.out.print"):
             return A.Name("print", span=getattr(func, "span", None))
+        if dotted in ("Console.WriteLine", "Console.Write",
+                      "Console.Out.WriteLine"):
+            if dotted != "Console.WriteLine":
+                self.d.warning("W7328", f"{dotted} mapped to print; newline "
+                                        "behaviour may differ",
+                               getattr(func, "span", None))
+            return A.Name("print", span=getattr(func, "span", None))
+        if dotted == "Console.WriteLine":
+            return A.Name("print", span=getattr(func, "span", None))
         if dotted == "System.out.printf":
             self.d.warning("W7322", "System.out.printf converted to print; "
                                     "format string is kept as the first argument",
@@ -1267,8 +1317,8 @@ class JavaParser(ParserBase):
                 return A.Name("isinstance", span=tok.span)
         if tok.kind is TokenKind.IDENT:
             self.next()
-            # single-parameter lambda: x -> expr
-            if (self.check(TokenKind.OP, "->")):
+            # single-parameter lambda: x -> expr  (C#: x => expr)
+            if (self.check(TokenKind.OP, "->") or self.check(TokenKind.OP, "=>")):
                 self.next()
                 if self.check(TokenKind.PUNCT, "{"):
                     stmts = self._parse_block()
@@ -1280,7 +1330,11 @@ class JavaParser(ParserBase):
         if tok.kind is TokenKind.PUNCT and tok.value == "(":
             if self._lambda_ahead():
                 params = self._parse_lambda_params()
-                self.expect(TokenKind.OP, "->")
+                if not (self.check(TokenKind.OP, "->")
+                        or self.check(TokenKind.OP, "=>")):
+                    self.fail("expected '->' or '=>'", self.current.span,
+                              code="E7317")
+                self.next()
                 if self.check(TokenKind.PUNCT, "{"):
                     stmts = self._parse_block()
                     return A.FuncExpr(params=params, body=stmts, span=tok.span)
@@ -1336,6 +1390,8 @@ class JavaParser(ParserBase):
                           span=span)
         type_name = self._qualified_name()
         if self.check(TokenKind.OP, "<"):
+            self.d.warning("W7329", "type arguments dropped from object "
+                                    "creation", span)
             self._skip_generics()
         args: List[A.Expr] = []
         if self.check(TokenKind.PUNCT, "("):
@@ -1384,7 +1440,7 @@ class JavaParser(ParserBase):
                         self.next()
                         break
                 self.next()
-            return self.check(TokenKind.OP, "->")
+            return self.check(TokenKind.OP, "->") or self.check(TokenKind.OP, "=>")
         finally:
             self.i = save
 

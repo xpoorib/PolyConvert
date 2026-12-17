@@ -97,6 +97,8 @@ STDLIB_MAP = {
     "math.round": "round({0})",
     "math.abs": "abs({0})",
     "math.pow": "pow({0}, {1})",
+    "math.max": "max({0}, {1})",
+    "math.min": "min({0}, {1})",
     "math.sin": "sin({0})",
     "math.cos": "cos({0})",
     "math.tan": "tan({0})",

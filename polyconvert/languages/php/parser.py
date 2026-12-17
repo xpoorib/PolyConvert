@@ -1125,7 +1125,7 @@ class PHPParser(ParserBase):
             if v == "null":
                 self.next()
                 return A.Const(None, "none", span=tok.span)
-            if v == "array":
+            if v.lower() == "array":
                 self.next()
                 if self.check(TokenKind.PUNCT, "("):
                     self.next()
@@ -1390,7 +1390,13 @@ class PHPParser(ParserBase):
     def _parse_embedded(self, code: str, outer: Token) -> A.Expr:
         from polyconvert.languages.php.lexer import PHPLexer
         d = self.d if isinstance(self.d, DiagnosticBag) else DiagnosticBag()
-        toks = PHPLexer(code, self.filename, d).run()
+        # The lexer starts in HTML mode; prefix a PHP open tag so the hole
+        # is tokenised as PHP code, then drop the tag token.
+        raw_toks = PHPLexer("<?php " + code, self.filename, d).run()
+        toks = [t for t in raw_toks
+                if t.kind.name not in ("OPEN_TAG", "NEWLINE", "EOF")]
+        if not toks:
+            toks = raw_toks[-1:]
         sub = PHPParser(toks, self.filename, d)
         try:
             expr = sub.parse_expression()

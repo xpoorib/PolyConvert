@@ -57,6 +57,8 @@ STDLIB_MAP = {
     "format": "__FORMAT__",          # unmapped on purpose -> U
     "math.sqrt": "Math.sqrt({0})",
     "math.floor": "Math.floor({0})",
+    "math.max": "Math.max({0}, {1})",
+    "math.min": "Math.min({0}, {1})",
     "math.ceil": "Math.ceil({0})",
     "math.round": "Math.round({0})",
     "math.abs": "Math.abs({0})",
