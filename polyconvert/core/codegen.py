@@ -54,6 +54,16 @@ class CodeWriter:
         if blank_after:
             self.line("")
 
+    def indent(self) -> "CodeWriter":
+        """Increase the indent level (pairs with :meth:`dedent`)."""
+        self._depth += 1
+        return self
+
+    def dedent(self) -> "CodeWriter":
+        """Decrease the indent level."""
+        self._depth = max(0, self._depth - 1)
+        return self
+
     @contextmanager
     def indented(self) -> Iterator[None]:
         self._depth += 1

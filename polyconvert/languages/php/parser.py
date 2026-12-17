@@ -924,7 +924,8 @@ class PHPParser(ParserBase):
         left = self.parse_binary(level + 1)
         while True:
             tok = self.current
-            if tok.kind is TokenKind.OP and tok.value in ops:
+            if ((tok.kind is TokenKind.OP or tok.kind is TokenKind.KEYWORD)
+                    and tok.value in ops):
                 self.next()
                 if tok.value == "**":
                     # right-associative power binds tighter than unary on the left

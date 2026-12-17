@@ -308,6 +308,7 @@ class IRVar(IRStmt):
     kind: str = "let"                # var | let | const | static | field | local
     annotation: Optional[IRExpr] = None
     exported: str = ""               # "" | named | default
+    modifiers: List[str] = field(default_factory=list)  # java/c# style
 
     @property
     def name(self) -> str:
@@ -341,6 +342,7 @@ class IRClassDef(IRStmt):
     is_abstract: bool = False
     visibility: Optional[str] = None
     exported: str = ""
+    kind: str = "class"                # class | interface | enum | record
 
 
 @dataclass

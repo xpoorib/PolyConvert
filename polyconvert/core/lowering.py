@@ -69,7 +69,9 @@ class Lowerer:
         if isinstance(s, A.VarDecl):
             return I.IRVar(self.expr(s.target), self.expr(s.value) if s.value is not None else None,
                            kind=s.kind, annotation=self.expr(s.annotation) if s.annotation else None,
-                           exported=s.exported, span=s.span)
+                           exported=s.exported,
+                           modifiers=list(getattr(s, "modifiers", []) or []),
+                           span=s.span)
         if isinstance(s, A.FuncDef):
             return I.IRFuncDef(
                 name=s.name,
@@ -89,7 +91,8 @@ class Lowerer:
                 body=self.stmts(s.body),
                 decorators=[self.expr(d) for d in s.decorators],
                 is_abstract=s.is_abstract, visibility=s.visibility,
-                exported=s.exported, span=s.span,
+                exported=s.exported,
+                kind=getattr(s, "kind", "class"), span=s.span,
             )
         if isinstance(s, A.Return):
             return I.IRReturn(self.expr(s.value) if s.value is not None else None, span=s.span)

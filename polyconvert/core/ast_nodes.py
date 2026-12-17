@@ -301,6 +301,7 @@ class VarDecl(Stmt):
     kind: str = "let"             # var | let | const | static | local | field | param
     annotation: Optional[Expr] = None
     exported: str = ""            # "" | named | default
+    modifiers: List[str] = field(default_factory=list)  # java/c# style modifiers
 
 
 @dataclass
@@ -328,6 +329,7 @@ class ClassDef(Stmt):
     is_abstract: bool = False
     visibility: Optional[str] = None
     exported: str = ""                 # "" | named | default
+    kind: str = "class"                # class | interface | enum | record
 
 
 @dataclass

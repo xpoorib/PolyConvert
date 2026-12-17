@@ -285,7 +285,13 @@ class PHPGenerator:
                 w.line("}")
                 return
             for h in s.handlers:
-                htype = self.expr(h.type) if h.type is not None else "Throwable"
+                if h.type is None:
+                    htype = "Throwable"
+                elif hasattr(h.type, "elts"):
+                    htype = " | ".join(
+                        self.expr(x).lstrip("$") for x in h.type.elts)
+                else:
+                    htype = self.expr(h.type).lstrip("$")
                 name = h.name or "e"
                 w.line(f"}} catch ({htype} ${name}) {{")
                 self._block(w, h.body, close=False)
@@ -412,13 +418,14 @@ class PHPGenerator:
         if s.is_abstract:
             mods.append("abstract")
         head = (" ".join(mods) + " " if mods else "") + f"class {s.name}"
-        bases = [self.expr(b) for b in s.bases]
+        bases = [self.expr(b).lstrip("$") for b in s.bases]
         if bases:
             head += f" extends {bases[0]}"
             if len(bases) > 1:
                 self._note_once("bases", "W5002", "additional base classes beyond the "
                                                   "first are dropped in PHP", s.span)
-        ifaces = [self.expr(b) for b in getattr(s, "interfaces", []) or []]
+        ifaces = [self.expr(b).lstrip("$")
+                  for b in getattr(s, "interfaces", []) or []]
         if ifaces:
             head += " implements " + ", ".join(ifaces)
         w.line(head + " {")
@@ -659,7 +666,7 @@ class PHPGenerator:
                         "dict": "is_array", "null": "is_null", "object": "is_object"}
                 if isinstance(a1, I.IRName) and a1.id in prim:
                     return f"{prim[a1.id]}({a0})"
-                return f"({a0} instanceof {self.expr(a1)})"
+                return f"({a0} instanceof {self.expr(a1).lstrip('$')})"
             return "false"
         if e.name == "zip":
             if len(e.args) == 1:

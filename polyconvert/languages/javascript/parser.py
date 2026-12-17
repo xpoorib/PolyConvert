@@ -563,13 +563,13 @@ class JSParser(ParserBase):
         while True:
             if self.current.value == "static" and self.current.kind in (
                     TokenKind.IDENT, TokenKind.KEYWORD) \
-                    and not is_static and not self._member_is_field():
+                    and not is_static and self._modifier_applies():
                 is_static = True
                 self.next()
                 continue
             if self.current.value == "async" and self.current.kind in (
                     TokenKind.IDENT, TokenKind.KEYWORD) \
-                    and not is_async and not self._member_is_field():
+                    and not is_async and self._modifier_applies():
                 is_async = True
                 self.next()
                 continue
@@ -628,6 +628,27 @@ class JSParser(ParserBase):
         self.end_of_statement()
         return A.VarDecl(A.Name(name, span=name_tok.span), value, kind="field",
                          span=name_tok.span)
+
+    def _modifier_applies(self) -> bool:
+        """True when 'static'/'async' is a modifier, not the member name.
+
+        ``static = 5`` / ``static;`` / ``async(...)`` declare a member *named*
+        static/async; ``static name(...)`` / ``async name = ...`` use it as a
+        modifier in front of the real member.
+        """
+        j = self.i + 1
+        while j < len(self.toks) and self.toks[j].kind is TokenKind.NEWLINE:
+            j += 1
+        if j >= len(self.toks):
+            return False
+        tok = self.toks[j]
+        if tok.kind in (TokenKind.IDENT, TokenKind.KEYWORD):
+            return True
+        if tok.kind is TokenKind.PUNCT and tok.value == "[":
+            return True
+        if tok.kind is TokenKind.OP and tok.value == "*":
+            return True
+        return False
 
     def _member_is_field(self) -> bool:
         # 'static x' / 'async x' field vs method: lookahead for '(' or '='

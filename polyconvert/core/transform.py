@@ -53,7 +53,7 @@ def canonicalize_stdlib(module: I.IRModule, source: str, diagnostics: Diagnostic
                 # module-style canonical names (math.sqrt) already encode the
                 # receiver; only prepend real receivers (xs.push)
                 if not (isinstance(func.value, I.IRName) and "." in canonical
-                        and func.value.id == canonical.split(".")[0]):
+                        and func.value.id.lower() == canonical.split(".")[0].lower()):
                     new_args = [func.value] + new_args
                 return I.IRStdCall(canonical, new_args, span=node.span)
         return node

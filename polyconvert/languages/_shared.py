@@ -39,8 +39,25 @@ def split_top_level(text: str, sep: str = ",") -> List[str]:
 
 
 def split_base(text: str) -> Tuple[str, Optional[str]]:
-    """``list[str]`` → ``("list", "str")``; ``int`` → ``("int", None)``."""
+    """``list[str]`` → ``("list", "str")``; ``int`` → ``("int", None)``.
+
+    Also understands Java/C# style ``List<String>`` generics.
+    """
     text = text.strip()
+    if "[" not in text and "<" in text and text.endswith(">"):
+        depth = 0
+        open_i = -1
+        for i, ch in enumerate(text):
+            if ch == "<":
+                depth += 1
+                if depth == 1:
+                    open_i = i
+            elif ch == ">":
+                depth -= 1
+                if depth == 0 and i == len(text) - 1 and open_i > 0:
+                    return text[:open_i].strip(), text[open_i + 1:i].strip()
+                if depth < 0:
+                    break
     depth = 0
     for i, ch in enumerate(text):
         if ch in "([{":
