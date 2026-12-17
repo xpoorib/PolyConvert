@@ -49,6 +49,10 @@ class JSParser(ParserBase):
     # -------------------------------------------------------------- statements
     def parse_statement(self) -> List[A.Stmt]:
         tok = self.current
+        # empty statement
+        if tok.kind is TokenKind.PUNCT and tok.value == ";":
+            self.next()
+            return []
         # `let` is contextual: a declaration when followed by a binding
         if tok.value == "let" and tok.kind in (TokenKind.IDENT, TokenKind.KEYWORD) and \
                 self.peek(1).kind in (TokenKind.IDENT, TokenKind.PUNCT) and \

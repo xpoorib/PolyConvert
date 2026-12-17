@@ -563,7 +563,7 @@ class JSGenerator:
             op = {"neg": "-", "pos": "+", "not": "!", "bitnot": "~"}[e.op]
             return f"{op}{self._sub(e.operand)}"
         if isinstance(e, I.IRIfExp):
-            return f"({self.expr(e.body)} ? {self.expr(e.test)} : {self.expr(e.orelse)})"
+            return f"({self.expr(e.test)} ? {self.expr(e.body)} : {self.expr(e.orelse)})"
         if isinstance(e, I.IRCall):
             return self._call(e)
         if isinstance(e, I.IRStdCall):

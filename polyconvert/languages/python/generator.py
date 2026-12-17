@@ -575,7 +575,7 @@ class PythonGenerator:
                 return f"({self.expr(e.elts[0])},)"
             return "(" + ", ".join(self.expr(x) for x in e.elts) + ")"
         if isinstance(e, I.IRLambda):
-            params = ", ".join(self._param(p) for p in e.params)
+            params = ", ".join(self._lambda_param(p) for p in e.params)
             return f"lambda {params}: {self.expr(e.body)}" if params else f"lambda: {self.expr(e.body)}"
         if isinstance(e, I.IRFuncExpr):
             return self._func_expr(e)
@@ -771,13 +771,27 @@ class PythonGenerator:
             return self.expr(args[idx])
         return re.sub(r"\{\*\}|\{\d+\+|\{\d+\}", replace, tpl)
 
+    def _lambda_param(self, p: I.IRParam) -> str:
+        """Lambda parameters cannot carry annotations or defaults in Python."""
+        if p.name == "*":
+            return ""
+        if p.default is not None or p.annotation is not None:
+            self._note_once("lambda-ann", "W1023",
+                            "parameter annotation/default dropped inside a lambda "
+                            "(Python lambdas cannot declare them)", getattr(p, "span", None))
+        if p.kind == "var":
+            return "*" + p.name
+        if p.kind == "kwvar":
+            return "**" + p.name
+        return p.name
+
     def _func_expr(self, e: I.IRFuncExpr) -> str:
         if e.is_async:
             self.d.unsupported("U2205", "async function expressions are not supported in Python "
                                        "expression position", e.span, construct="async-function-expr")
             return "None  # unsupported async function expression"
         if len(e.body) == 1 and isinstance(e.body[0], I.IRReturn) and e.body[0].value is not None:
-            params = ", ".join(self._param(p) for p in e.params)
+            params = ", ".join(self._lambda_param(p) for p in e.params)
             return f"(lambda {params}: {self.expr(e.body[0].value)})"
         self.d.unsupported("U2206", "multi-statement function expressions cannot be placed in a "
                                    "Python expression; hoist to a module-level def",
