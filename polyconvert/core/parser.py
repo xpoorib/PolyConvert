@@ -123,6 +123,22 @@ class ParserBase:
         while self.current.kind is TokenKind.NEWLINE:
             self.next()
 
+    def nl_before(self, predicate) -> None:
+        """Consume NEWLINE tokens only when ``predicate`` matches the first
+        non-newline token after them (JS automatic-semicolon-insertion rules:
+        an expression continues across a line break when the next token can
+        continue it)."""
+        j = self.i
+        while j < len(self.toks) and self.toks[j].kind is TokenKind.NEWLINE:
+            j += 1
+        if j > self.i and j < len(self.toks) and predicate(self.toks[j]):
+            self.i = j
+
+    @staticmethod
+    def is_op(tok: Token, *values: str) -> bool:
+        return tok.kind in (TokenKind.OP, TokenKind.PUNCT, TokenKind.KEYWORD) and \
+            tok.value in values
+
     def end_of_statement(self) -> None:
         """Consume the statement terminator (newline, ';' or '}' lookahead)."""
         if self.accept(TokenKind.OP, ";") or self.accept(TokenKind.PUNCT, ";"):
@@ -138,6 +154,8 @@ class ParserBase:
             return
         if self.check(TokenKind.PUNCT, "}") or self.at_eof:
             return
+        if self.current.kind is TokenKind.KEYWORD and self.current.value == "else":
+            return  # if/else boundary: the caller handles 'else'
         self.fail(f"expected end of statement, found {self._describe(self.current)}")
 
     # -- interface ----------------------------------------------------------

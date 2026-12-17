@@ -40,12 +40,15 @@ def canonicalize_stdlib(module: I.IRModule, source: str, diagnostics: Diagnostic
         # method call: recv.upper(...) -> string.upper(recv, ...)
         if isinstance(func, I.IRAttr):
             attr = func.attr
+            # console.* must be checked before the generic method table
+            # (otherwise console.log would canonicalise to math.log)
+            if attr in _CONSOLE_METHODS and source in ("javascript", "typescript") \
+                    and isinstance(func.value, I.IRName) and func.value.id == "console":
+                return I.IRStdCall(_CONSOLE_METHODS[attr], list(args), span=node.span)
             if attr in CANONICAL_METHODS and source in (
                 "python", "javascript", "typescript", "php", "java", "csharp", "json", "sql",
             ):
                 return I.IRStdCall(CANONICAL_METHODS[attr], [func.value] + list(args), span=node.span)
-            if attr in _CONSOLE_METHODS and source in ("javascript", "typescript"):
-                return I.IRStdCall(_CONSOLE_METHODS[attr], list(args), span=node.span)
         return node
 
     return I.ir_transform(module, rewrite)

@@ -49,6 +49,7 @@ CANONICAL_METHODS = {
     "concat": "string.concat", "format": "string.format",
     "push": "array.push", "append": "array.push", "pop": "array.pop",
     "slice": "array.slice", "join": "array.join",
+    "map": "array.map", "filter": "array.filter", "reduce": "array.reduce",
     "sqrt": "math.sqrt", "floor": "math.floor", "ceil": "math.ceil",
     "abs": "math.abs", "pow": "math.pow", "log": "math.log", "exp": "math.exp",
 }
@@ -359,6 +360,10 @@ class SemanticAnalyzer:
             self._expr(expr.value, scope)
         elif isinstance(expr, I.IRAwait):
             self._expr(expr.value, scope)
+        elif isinstance(expr, I.IRNew):
+            self._expr(expr.cls, scope)
+            for a in expr.args:
+                self._expr(a, scope)
         elif isinstance(expr, I.IRYield):
             if expr.value is not None:
                 self._expr(expr.value, scope)

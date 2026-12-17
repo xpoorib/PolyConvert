@@ -266,6 +266,13 @@ class IRThis(IRExpr):
 
 
 @dataclass
+class IRNew(IRExpr):
+    """``new Ctor(args)`` — generators drop or emit 'new' per target."""
+    cls: IRExpr = None              # type: ignore[assignment]
+    args: List[IRExpr] = field(default_factory=list)
+
+
+@dataclass
 class IRUnsupportedExpr(IRExpr):
     construct: str
     detail: str = ""
@@ -300,6 +307,7 @@ class IRVar(IRStmt):
     value: Optional[IRExpr] = None
     kind: str = "let"                # var | let | const | static | field | local
     annotation: Optional[IRExpr] = None
+    exported: str = ""               # "" | named | default
 
     @property
     def name(self) -> str:
@@ -318,6 +326,9 @@ class IRFuncDef(IRStmt):
     is_async: bool = False
     is_static: bool = False
     visibility: Optional[str] = None
+    is_generator: bool = False
+    property_kind: str = ""
+    exported: str = ""
 
 
 @dataclass
@@ -329,6 +340,7 @@ class IRClassDef(IRStmt):
     decorators: List[IRExpr] = field(default_factory=list)
     is_abstract: bool = False
     visibility: Optional[str] = None
+    exported: str = ""
 
 
 @dataclass

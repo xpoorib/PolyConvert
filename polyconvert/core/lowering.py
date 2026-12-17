@@ -69,7 +69,7 @@ class Lowerer:
         if isinstance(s, A.VarDecl):
             return I.IRVar(self.expr(s.target), self.expr(s.value) if s.value is not None else None,
                            kind=s.kind, annotation=self.expr(s.annotation) if s.annotation else None,
-                           span=s.span)
+                           exported=s.exported, span=s.span)
         if isinstance(s, A.FuncDef):
             return I.IRFuncDef(
                 name=s.name,
@@ -78,7 +78,8 @@ class Lowerer:
                 returns=self.expr(s.returns) if s.returns else None,
                 decorators=[self.expr(d) for d in s.decorators],
                 is_async=s.is_async, is_static=s.is_static, visibility=s.visibility,
-                span=s.span,
+                is_generator=s.is_generator, property_kind=s.property_kind,
+                exported=s.exported, span=s.span,
             )
         if isinstance(s, A.ClassDef):
             return I.IRClassDef(
@@ -87,7 +88,8 @@ class Lowerer:
                 interfaces=[self.expr(b) for b in s.interfaces],
                 body=self.stmts(s.body),
                 decorators=[self.expr(d) for d in s.decorators],
-                is_abstract=s.is_abstract, visibility=s.visibility, span=s.span,
+                is_abstract=s.is_abstract, visibility=s.visibility,
+                exported=s.exported, span=s.span,
             )
         if isinstance(s, A.Return):
             return I.IRReturn(self.expr(s.value) if s.value is not None else None, span=s.span)
@@ -143,6 +145,15 @@ class Lowerer:
         if isinstance(s, A.Assert):
             return I.IRAssert(self.expr(s.test),
                               self.expr(s.msg) if s.msg is not None else None, span=s.span)
+        if isinstance(s, A.DoWhile):
+            # do { body } while (test)  ->  while True: body; if not test: break
+            body = self.stmts(s.body)
+            check = I.IRIf(I.IRUnaryOp("not", self.expr(s.test)),
+                           [I.IRBreak()], [], span=s.span)
+            body.append(check)
+            return I.IRWhile(I.IRConst(True, "bool"), body, span=s.span)
+        if isinstance(s, A.Switch):
+            return self._lower_switch(s)
         if isinstance(s, A.StrStmt):
             return I.IRStrStmt(s.text, span=s.span)
         if isinstance(s, A.UnsupportedStmt):
@@ -154,6 +165,73 @@ class Lowerer:
         self.d.unsupported("U2099", f"unrecognised statement {type(s).__name__} dropped",
                            getattr(s, "span", None), construct=type(s).__name__)
         return I.IRUnsupported(type(s).__name__, "unrecognised statement", "", span=getattr(s, "span", None))
+
+    def _lower_switch(self, s: A.Switch) -> List[I.IRStmt]:
+        """switch -> subject variable + nested if/else chain.
+
+        Fallthrough runs are merged so ``case 1: a; case 2: b`` executes
+        ``a; b`` for subject==1 and ``b`` for subject==2 — semantics are
+        preserved, not approximated.  A trailing ``break`` marks the end of a
+        run (it is stripped from the emitted body).
+        """
+        line = s.span.start.line if s.span else 0
+        subj_name = f"_switch{line}"
+        subj_ref = I.IRName(subj_name, span=s.span)
+        init = I.IRVar(I.IRName(subj_name, span=s.span), self.expr(s.subject),
+                       kind="let", span=s.span)
+
+        bodies: List[List[I.IRStmt]] = []
+        tests: List[Optional[I.IRExpr]] = []
+        exits: List[bool] = []
+        for case in s.cases:
+            body = self.stmts(case.body)
+            had_trailing_break = bool(body) and isinstance(body[-1], I.IRBreak)
+            if had_trailing_break:
+                body = body[:-1]
+            last = body[-1] if body else None
+            exits.append(had_trailing_break or isinstance(
+                last, (I.IRReturn, I.IRRaise, I.IRContinue)))
+            bodies.append(body)
+            tests.append(self.expr(case.test) if case.test is not None else None)
+
+        n = len(bodies)
+        default_idx = next((i for i, t in enumerate(tests) if t is None), None)
+
+        # unmatched-subject path: default body plus anything it falls into
+        final_else: List[I.IRStmt] = []
+        if default_idx is not None:
+            k = default_idx
+            while k < n:
+                final_else = final_else + bodies[k]
+                if exits[k]:
+                    break
+                k += 1
+
+        # matched paths: group fallthrough runs (a run may cross the default)
+        grouped: List[tuple] = []          # (test, merged_body)
+        merged_run = False
+        i = 0
+        while i < n:
+            if tests[i] is None:
+                i += 1
+                continue
+            run = list(bodies[i])
+            j = i
+            while j < n - 1 and not exits[j]:
+                j += 1
+                run = run + bodies[j]
+            if j > i:
+                merged_run = True
+            grouped.append((tests[i], run))
+            i += 1
+
+        chain: List[I.IRStmt] = final_else
+        for test, body in reversed(grouped):
+            cond = I.IRBinOp("===", subj_ref, test, span=s.span)
+            chain = [I.IRIf(cond, body, chain, span=s.span)]
+        if merged_run:
+            self.d.warning("W1030", "switch fallthrough converted to merged branches", s.span)
+        return [init] + chain
 
     def stmts(self, items) -> List[I.IRStmt]:
         out: List[I.IRStmt] = []
@@ -198,13 +276,19 @@ class Lowerer:
             if op == ".":
                 op = "concat"
                 self.saw_concat = True
-            elif op == "===":
-                op = "==="           # strict equality preserved in IR
-            if op in ("and", "or") and isinstance(e.left, A.BinOp) and e.left.op in ("and", "or"):
-                pass  # keep nesting as written
+            if op == "??":
+                # a ?? b  ->  a if a is not None else b  (a evaluated twice)
+                left = self.expr(e.left)
+                right = self.expr(e.right)
+                return I.IRIfExp(left, left, right, span=e.span)
             return I.IRBinOp(op, self.expr(e.left), self.expr(e.right), span=e.span)
         if isinstance(e, A.UnaryOp):
-            op = {"-": "neg", "+": "pos", "not": "not", "!": "not", "~": "bitnot"}.get(e.op, e.op)
+            op = {"-": "neg", "+": "pos", "not": "not", "!": "not", "~": "bitnot",
+                  "void": "void", "typeof": "typeof"}.get(e.op, e.op)
+            if op == "void":
+                return I.IRConst(None, "undefined", span=e.span)
+            if op == "typeof":
+                return I.IRStdCall("typeof", [self.expr(e.operand)], span=e.span)
             return I.IRUnaryOp(op, self.expr(e.operand), span=e.span)
         if isinstance(e, A.Compare):
             # a < b < c  ->  (a < b) and (b < c)   (operands re-evaluated; noted once)
@@ -267,6 +351,8 @@ class Lowerer:
             return I.IRAwait(self.expr(e.value), span=e.span)
         if isinstance(e, A.YieldExpr):
             return I.IRYield(self.expr(e.value) if e.value else None, e.from_iter, span=e.span)
+        if isinstance(e, A.NewExpr):
+            return I.IRNew(self.expr(e.cls), [self.expr(a) for a in e.args], span=e.span)
         if isinstance(e, A.RegexLit):
             return I.IRRegex(e.pattern, e.flags, span=e.span)
         if isinstance(e, A.Comprehension):

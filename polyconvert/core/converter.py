@@ -79,7 +79,7 @@ def _score(diags: DiagnosticBag) -> int:
     if diags.has_errors:
         return 0
     score = 100.0
-    score -= 8 * len(diags.unsupported)
+    score -= 8 * len(diags.unsupported_items)
     score -= 2 * len(diags.warnings)
     return max(0, min(100, int(round(score))))
 
@@ -153,7 +153,7 @@ def convert_text(text: str, target: str, options: Optional[ConversionOptions] = 
     # 7. structural completeness check -------------------------------------
     ir_unsupported = sum(1 for n in ir_module.walk()
                          if isinstance(n, (I.IRUnsupported, I.IRUnsupportedExpr)))
-    reported = len(diags.unsupported)
+    reported = len(diags.unsupported_items)
     if ir_unsupported > reported:  # pragma: no cover - defensive
         diags.warning("W4003", f"{ir_unsupported - reported} unsupported IR node(s) were not "
                                f"reported individually")
@@ -212,10 +212,10 @@ def build_report(source: LanguageAdapter, target: LanguageAdapter, diags: Diagno
         "counts": {
             "errors": len(diags.errors),
             "warnings": len(diags.warnings),
-            "unsupported": len(diags.unsupported),
+            "unsupported": len(diags.unsupported_items),
             "info": len(diags.by_severity(Severity.INFO)),
         },
-        "unsupported": [d.to_dict() for d in diags.unsupported],
+        "unsupported": [d.to_dict() for d in diags.unsupported_items],
         "stdlib_mappings": std_used,
         "type_mappings": type_rows,
         "adapter_notes": source.notes() + target.notes(),

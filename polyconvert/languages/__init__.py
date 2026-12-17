@@ -41,8 +41,10 @@ def register_builtin_languages() -> None:
         except Exception as exc:  # pragma: no cover - surfaced by the test-suite
             import_errors[lang_id] = f"{type(exc).__name__}: {exc}"
             continue
-        if hasattr(mod, "adapter"):
-            registry.register(mod.adapter)
+        if not hasattr(mod, "adapter"):
+            import_errors[lang_id] = "module has no 'adapter' attribute"
+            continue
+        registry.register(mod.adapter)
     _registered = True
 
 

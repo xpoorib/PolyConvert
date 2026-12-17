@@ -300,6 +300,7 @@ class VarDecl(Stmt):
     value: Optional[Expr] = None
     kind: str = "let"             # var | let | const | static | local | field | param
     annotation: Optional[Expr] = None
+    exported: str = ""            # "" | named | default
 
 
 @dataclass
@@ -312,6 +313,9 @@ class FuncDef(Stmt):
     is_async: bool = False
     is_static: bool = False
     visibility: Optional[str] = None   # public/private/protected (Java/C#/PHP)
+    is_generator: bool = False
+    property_kind: str = ""            # get | set | ""
+    exported: str = ""                 # "" | named | default
 
 
 @dataclass
@@ -323,6 +327,7 @@ class ClassDef(Stmt):
     interfaces: List[Expr] = field(default_factory=list)
     is_abstract: bool = False
     visibility: Optional[str] = None
+    exported: str = ""                 # "" | named | default
 
 
 @dataclass
@@ -428,6 +433,31 @@ class Assert(Stmt):
 class StrStmt(Stmt):
     """Markup-level text node (HTML body text)."""
     text: str
+
+
+@dataclass
+class NewExpr(Expr):
+    """``new Ctor(args)``."""
+    cls: Expr = None              # type: ignore[assignment]
+    args: List[Expr] = field(default_factory=list)
+
+
+@dataclass
+class DoWhile(Stmt):
+    body: List[Stmt] = field(default_factory=list)
+    test: Expr = None             # type: ignore[assignment]
+
+
+@dataclass
+class SwitchCase(Node):
+    test: Optional[Expr] = None   # None = default clause
+    body: List[Stmt] = field(default_factory=list)
+
+
+@dataclass
+class Switch(Stmt):
+    subject: Expr = None          # type: ignore[assignment]
+    cases: List[SwitchCase] = field(default_factory=list)
 
 
 @dataclass

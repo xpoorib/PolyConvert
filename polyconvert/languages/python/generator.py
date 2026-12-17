@@ -66,6 +66,10 @@ STDLIB_MAP = {
     "math.exp": "math.exp({0})",
     "math.pi": "math.pi",
     "math.e": "math.e",
+    "array.map": "list(map({1}, {0}))",
+    "array.filter": "list(filter({1}, {0}))",
+    "array.reduce": "functools.reduce({1}, {0})",
+    "typeof": "type({0}).__name__",
     "array.push": "{0}.append({1})",
     "array.pop": "{0}.pop()",
     "array.slice": "{0}[{1}:{2}]",
@@ -94,7 +98,15 @@ STDLIB_MAP = {
 }
 
 _AUTO_IMPORT_PREFIXES = (("math.", "import math"), ("sys.", "import sys"),
-                         ("json.", "import json"))
+                         ("json.", "import json"), ("functools.", "import functools"))
+
+#: common exception class names across languages -> Python
+EXCEPTION_MAP = {
+    "Error": "Exception", "Exception": "Exception", "RuntimeException": "RuntimeException",
+    "TypeError": "TypeError", "ValueError": "ValueError", "ArgumentError": "ValueError",
+    "IOException": "OSError", "IOException": "OSError", "ArithmeticError": "ArithmeticError",
+    "IndexError": "IndexError", "KeyError": "KeyError", "AttributeError": "AttributeError",
+}
 
 _WRAP_RE = re.compile(r"\s(in|and|or|not|if|else|is)\s")
 
@@ -105,6 +117,7 @@ class PythonGenerator:
         self.auto_imports: List[str] = []
         self._warned = set()
         self._async_depth = 0
+        self._class_depth = 0
         self._std_names: set = set()
 
     # ------------------------------------------------------------------ entry
@@ -193,6 +206,10 @@ class PythonGenerator:
         elif isinstance(s, I.IRExprStmt):
             if self._is_docstring(s):
                 w.line(self._docstring(s.expr))
+            elif isinstance(s.expr, I.IRUnsupportedExpr):
+                w.line(f"None  # unsupported: {s.expr.construct}")
+            elif isinstance(s.expr, I.IRStdCall) and s.expr.name not in STDLIB_MAP:
+                w.line(f"None  # unsupported builtin: {s.expr.name}(...)")
             else:
                 w.line(self.expr(s.expr))
         elif isinstance(s, I.IRFuncDef):
@@ -282,9 +299,9 @@ class PythonGenerator:
     def _var(self, w: CodeWriter, s: I.IRVar) -> None:
         if isinstance(s.target, (I.IRTuple, I.IRArray, I.IRDict, I.IRSet)):
             if isinstance(s.target, I.IRDict):
-                self._note_once("destr", "U2201", "dict destructuring is not representable in "
-                                                  "Python; declaration replaced with 'pass'",
-                                s.span, construct="dict-destructuring")
+                self.d.unsupported("U2201", "dict destructuring is not representable in "
+                                           "Python; declaration replaced with 'pass'",
+                                   s.span, construct="dict-destructuring")
                 w.line("# unsupported dict destructuring")
                 w.line("pass")
                 return
@@ -303,17 +320,49 @@ class PythonGenerator:
     def _func_def(self, w: CodeWriter, s: I.IRFuncDef) -> None:
         for dec in s.decorators:
             w.line("@" + self.expr(dec))
-        if s.is_static:
+        name = s.name
+        in_class = self._class_depth > 0
+        if in_class and name == "constructor":
+            name = "__init__"
+        if s.property_kind == "get" and in_class:
+            w.line("@property")
+        elif s.property_kind == "set" and in_class:
+            w.line(f"@{name}.setter")
+        if s.is_static or any(self._is_name(d, "staticmethod") for d in s.decorators):
             w.line("@staticmethod")
         prefix = "async def" if s.is_async else "def"
-        params = ", ".join(self._param(p) for p in s.params)
+        params_list = list(s.params)
+        has_self = any(p.name in ("self", "cls") for p in params_list[:1])
+        needs_self = (in_class and not s.is_static and not has_self
+                      and not any(self._is_name(d, "staticmethod")
+                                  for d in s.decorators))
+        if needs_self:
+            params_list = [I.IRParam("self")] + params_list
+        params = ", ".join(self._param(p) for p in params_list)
         ret = f" -> {self.render_type(s.returns)}" if s.returns is not None else ""
-        w.line(f"{prefix} {s.name}({params}){ret}:")
+        w.line(f"{prefix} {name}({params}){ret}:")
         if s.is_async:
             self._async_depth += 1
         self._block(w, s.body)
         if s.is_async:
             self._async_depth -= 1
+
+    @staticmethod
+    def _is_name(dec: I.IRExpr, name: str) -> bool:
+        return isinstance(dec, I.IRName) and dec.id == name
+
+    def _class_def(self, w: CodeWriter, s: I.IRClassDef) -> None:
+        for dec in s.decorators:
+            w.line("@" + self.expr(dec))
+        bases = [self.expr(b) for b in s.bases] + [self.expr(b) for b in s.interfaces]
+        head = f"class {s.name}({', '.join(bases)})" if bases else f"class {s.name}:"
+        if not bases:
+            w.line(head)
+        else:
+            w.line(head + ":")
+        self._class_depth += 1
+        self._block(w, s.body)
+        self._class_depth -= 1
 
     def _param(self, p: I.IRParam) -> str:
         if p.name == "*":
@@ -325,17 +374,6 @@ class PythonGenerator:
         if p.default is not None:
             text += " = " + self.expr(p.default)
         return text
-
-    def _class_def(self, w: CodeWriter, s: I.IRClassDef) -> None:
-        for dec in s.decorators:
-            w.line("@" + self.expr(dec))
-        bases = [self.expr(b) for b in s.bases] + [self.expr(b) for b in s.interfaces]
-        head = f"class {s.name}({', '.join(bases)})" if bases else f"class {s.name}:"
-        if not bases:
-            w.line(head)
-        else:
-            w.line(head + ":")
-        self._block(w, s.body)
 
     def _if(self, w: CodeWriter, s: I.IRIf) -> None:
         w.line(f"if {self.expr(s.test)}:")
@@ -379,7 +417,13 @@ class PythonGenerator:
                 for st in s.body:
                     self.stmt(w, st)
             if s.update is not None:
-                self.stmt(w, s.update)
+                if isinstance(s.update, I.IRAssignExpr):
+                    w.line(f"{self.target(s.update.target)} {s.update.op or '='} "
+                           f"{self.expr(s.update.value)}")
+                elif isinstance(s.update, I.IRExprStmt):
+                    w.line(self.expr(s.update.expr))
+                else:
+                    self.stmt(w, s.update)
 
     def _try(self, w: CodeWriter, s: I.IRTry) -> None:
         w.line("try:")
@@ -388,6 +432,8 @@ class PythonGenerator:
             head = "except"
             if h.type is not None:
                 head += " " + self.expr(h.type)
+            elif h.name:
+                head += " Exception"   # JS catch has no type; use the base class
             if h.name:
                 head += " as " + h.name
             w.line(head + ":")
@@ -399,12 +445,22 @@ class PythonGenerator:
     @staticmethod
     def render_import(s: I.IRImport) -> str:
         parts = [orig + (f" as {alias}" if alias else "") for orig, alias in s.names]
+        module = s.module or ""
+        # file-style module specs (./util.js, lib/helpers.py) become module names
+        if module and ("/" in module or "\\" in module):
+            base = module.replace("\\", "/").rsplit("/", 1)[-1]
+            if "." in base:
+                base = base.rsplit(".", 1)[0]
+            module = base.replace("-", "_")
+            if s.names:
+                return f"from {module} import {', '.join(parts)}"
+            return f"import {module}"
         if s.module is None and s.level == 0:
             return "import " + ", ".join(parts)
         dots = "." * s.level
         if s.names == [("*", None)]:
-            return f"from {dots}{s.module or ''} import *"
-        return f"from {dots}{s.module or ''} import {', '.join(parts)}"
+            return f"from {dots}{module} import *"
+        return f"from {dots}{module} import {', '.join(parts)}"
 
     # ----------------------------------------------------------- expressions
     def render_type(self, ann: Optional[I.IRExpr]) -> str:
@@ -486,6 +542,9 @@ class PythonGenerator:
             for k, v in zip(e.keys, e.values):
                 if isinstance(k, I.IRSpread):
                     items.append("**" + self.expr(k.value))
+                elif isinstance(k, I.IRName):
+                    # JS identifier keys are string keys: {x: 1} -> {"x": 1}
+                    items.append(f'"{k.id}": {self.expr(v)}')
                 else:
                     items.append(f"{self.expr(k)}: {self.expr(v)}")
             return "{" + ", ".join(items) + "}"
@@ -515,6 +574,12 @@ class PythonGenerator:
             if e.value is None:
                 return "yield"
             return ("yield from " if e.from_iter else "yield ") + self.expr(e.value)
+        if isinstance(e, I.IRNew):
+            cls = self.expr(e.cls)
+            if isinstance(e.cls, I.IRName):
+                cls = EXCEPTION_MAP.get(e.cls.id, e.cls.id)
+            args = ", ".join(self.expr(a) for a in e.args)
+            return f"{cls}({args})"
         if isinstance(e, I.IRRegex):
             flags = ""
             if "i" in e.flags:
@@ -529,7 +594,7 @@ class PythonGenerator:
         if isinstance(e, I.IRComprehension):
             return self._comprehension(e)
         if isinstance(e, I.IRUnsupportedExpr):
-            return f"None  # unsupported: {e.construct}"
+            return "None"
         return "None  # unrendered expression"
 
     def _sub(self, e: I.IRExpr) -> str:
@@ -645,11 +710,10 @@ class PythonGenerator:
 
     def _std_call(self, e: I.IRStdCall) -> str:
         tpl = STDLIB_MAP.get(e.name)
-        if tpl is None:
-            args = ", ".join(self.expr(a) for a in e.args)
+        if tpl is None or tpl.startswith("__"):
             self.d.unsupported("U2203", f"builtin '{e.name}' has no Python mapping",
                                e.span, construct=e.name)
-            return f"None  # unsupported builtin: {e.name}({args})"
+            return "None"
         rendered = self._render_template(tpl, e.args, e.span)
         if _WRAP_RE.search(tpl):
             return f"({rendered})"

@@ -136,7 +136,9 @@ class DiagnosticBag:
         return self.by_severity(Severity.WARNING)
 
     @property
-    def unsupported(self) -> List[Diagnostic]:
+    def unsupported_items(self) -> List[Diagnostic]:
+        """All UNSUPPORTED diagnostics (the ``unsupported(...)`` *method*
+        creates them; this property collects them)."""
         return self.by_severity(Severity.UNSUPPORTED)
 
     @property
