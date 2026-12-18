@@ -476,6 +476,10 @@ class PythonGenerator:
         dots = "." * s.level
         if s.names == [("*", None)]:
             return f"from {dots}{module} import *"
+        if s.level == 0 and "." in module:
+            # non-relative dotted module (e.g. C header 'stdio.h') is not
+            # a Python package path — keep output parseable as a comment
+            return f"# unsupported import {module}"
         return f"from {dots}{module} import {', '.join(parts)}"
 
     # ----------------------------------------------------------- expressions

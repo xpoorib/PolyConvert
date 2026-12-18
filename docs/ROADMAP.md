@@ -27,6 +27,18 @@ guides/CHANGELOG still open).
 - Conversion report generator (human readable + JSON), compatibility scoring.
 - Conversion history (local JSONL), dry-run mode, safe output handling.
 
+## Phase 3B — Adapter expansion (user-requested, 2026-12-17)
+
+Twenty-seven additional languages, built in five batches with the same
+per-adapter contract (lexer → parser → shared AST → IR → generator,
+full-matrix validation, one commit per batch/milestone):
+
+1. **Systems**: C, C++, Rust, Go, Zig
+2. **Scripting**: Ruby, Perl, R, Lua, Shell/Bash, PowerShell
+3. **Mobile/general**: Kotlin, Swift, Dart, Objective-C, F#, VB.NET
+4. **Functional**: Scala, Groovy, Haskell, Erlang, Elixir, OCaml
+5. **Data/config**: YAML, TOML, XML, Markdown
+
 ## Phase 3 — Language adapters (in priority order)
 1. Python  — reference front-end/back-end.
 2. JavaScript — second reference adapter (enables JS↔Python, TS pipeline).

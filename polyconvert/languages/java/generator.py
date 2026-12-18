@@ -397,6 +397,7 @@ class JavaGenerator:
             eff_name = self._class_stack[-1] or s.name
             self._note_once("init:" + str(self._class_stack[-1]), "W7327",
                             "__init__ renamed to the class constructor")
+        fname = self._kw(eff_name)  # keyword-safe function name
         ret = self._ann(s.returns) if s.returns is not None else None
         mods: List[str] = []
         if s.visibility:
@@ -405,7 +406,7 @@ class JavaGenerator:
             mods.append("static")
         if not s.body and iface:
             ret = ret or "void"
-            header = f"{ret} {eff_name}({params})"
+            header = f"{ret} {fname}({params})"
             if mods:
                 header = " ".join(mods) + " " + header
             w.line(header + ";")
@@ -421,9 +422,9 @@ class JavaGenerator:
         prefix = " ".join(mods)
         head = f"{prefix} " if prefix else ""
         if ctor:
-            w.line(f"{head}{eff_name}({params}) {{")
+            w.line(f"{head}{fname}({params}) {{")
         else:
-            w.line(f"{head}{ret} {eff_name}({params}) {{")
+            w.line(f"{head}{ret} {fname}({params}) {{")
         w.indent()
         for st in s.body:
             self.stmt(w, st)

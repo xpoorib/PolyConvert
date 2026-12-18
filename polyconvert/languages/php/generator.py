@@ -377,7 +377,8 @@ class PHPGenerator:
         in_class = self._class_depth > 0
         plist = list(s.params)
         # Python methods carry an explicit self/cls parameter; PHP methods do not
-        if in_class and not s.is_static and plist and plist[0].name in ("self", "cls"):
+        if in_class and not s.is_static and plist and \
+                plist[0].name in ("self", "cls", "this", "$this"):
             plist = plist[1:]
         mods = []
         if s.visibility and in_class:
@@ -433,11 +434,8 @@ class PHPGenerator:
         w.line(head + " {")
         self._class_depth += 1
         with w.indented():
-            if not s.body:
-                w.line(";")
-            else:
-                for st in s.body:
-                    self.stmt(w, st)
+            for st in s.body:
+                self.stmt(w, st)
         w.line("}")
         self._class_depth -= 1
 
@@ -597,7 +595,12 @@ class PHPGenerator:
     @staticmethod
     def _const(e: I.IRConst) -> str:
         if e.kind == "str":
-            return "'" + str(e.value).replace("\\", "\\\\").replace("'", "\\'") + "'"
+            return ("'" + str(e.value)
+                    .replace("\\", "\\\\")
+                    .replace("'", "\\'")
+                    .replace("\n", "\\n")
+                    .replace("\r", "\\r")
+                    .replace("\t", "\\t") + "'")
         if e.kind == "bool":
             return "true" if e.value else "false"
         if e.kind in ("null", "undefined"):

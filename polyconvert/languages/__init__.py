@@ -25,6 +25,7 @@ _BUILTIN_MODULES = (
     ("html", "polyconvert.languages.html"),
     ("css", "polyconvert.languages.css"),
     ("sql", "polyconvert.languages.sql"),
+    ("c", "polyconvert.languages.c"),
 )
 
 
